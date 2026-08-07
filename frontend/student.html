@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
+<title>Hostel Check-in</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  :root {
+    --bg: #10151b;
+    --panel: #171f28;
+    --border: #26313d;
+    --text: #e8edf2;
+    --muted: #7d8b98;
+    --accent: #3fb98c;
+    --danger: #e2584d;
+    --warn: #d9a441;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .card {
+    width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 16px; padding: 28px 24px;
+  }
+  h1 { font-size: 1.25rem; margin: 0 0 4px; }
+  p.sub { color: var(--muted); margin: 0 0 22px; font-size: 0.9rem; }
+  label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
+  input {
+    width: 100%; padding: 12px 14px; margin-bottom: 14px; border-radius: 10px;
+    border: 1px solid var(--border); background: #0d1217; color: var(--text); font-size: 1rem;
+  }
+  input:focus { outline: none; border-color: var(--accent); }
+  button {
+    width: 100%; padding: 13px; border-radius: 10px; border: none; font-size: 1rem;
+    font-weight: 600; cursor: pointer; background: var(--accent); color: #06231a;
+  }
+  button:active { transform: scale(0.98); }
+  button.secondary { background: transparent; color: var(--muted); border: 1px solid var(--border); margin-top: 10px; }
+  #reader { width: 100%; border-radius: 12px; overflow: hidden; margin-bottom: 16px; }
+  .tabs { display:flex; gap: 6px; margin-bottom: 18px; background:#0d1217; padding:4px; border-radius:10px; }
+  .tabs button { flex:1; background: transparent; color: var(--muted); font-weight:500; padding: 9px; margin:0; }
+  .tabs button.active { background: var(--panel); color: var(--text); }
+  .detail-row { display:flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 0.95rem; }
+  .detail-row span:first-child { color: var(--muted); }
+  .hidden { display: none; }
+  .status {
+    text-align: center; padding: 20px; border-radius: 12px; margin-bottom: 16px; font-weight: 600;
+  }
+  .status.success { background: rgba(63,185,140,0.15); color: var(--accent); }
+  .status.duplicate { background: rgba(217,164,65,0.15); color: var(--warn); }
+  .status.invalid { background: rgba(226,88,77,0.15); color: var(--danger); }
+  .status .time { display:block; font-weight: 400; font-size: 0.85rem; color: var(--muted); margin-top: 6px; }
+  .who { text-align: center; color: var(--muted); font-size: 0.85rem; margin-bottom: 16px; }
+  .err { color: var(--danger); font-size: 0.85rem; margin: -6px 0 14px; min-height: 1em; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <div id="loginView">
+    <h1>Hostel Check-in</h1>
+    <p class="sub">Sign in once to scan entry/exit codes</p>
+    <label for="roll">Roll number</label>
+    <input id="roll" autocomplete="username" placeholder="e.g. CS101" />
+    <label for="pass">Password</label>
+    <input id="pass" type="password" autocomplete="current-password" placeholder="••••••••" />
+    <div class="err" id="loginErr"></div>
+    <button onclick="login()">Sign in</button>
+  </div>
+
+  <div id="scanView" class="hidden">
+    <h1>Hostel Check-in</h1>
+    <p class="sub who" id="whoami"></p>
+
+    <div class="tabs">
+      <button id="tabScanBtn" class="active" onclick="switchTab('scan')">Scan</button>
+      <button id="tabDetailsBtn" onclick="switchTab('details')">View details</button>
+    </div>
+
+    <div id="tabScan">
+      <div id="reader"></div>
+      <div id="resultBox" class="hidden"></div>
+      <button onclick="startScanner()">Scan again</button>
+    </div>
+
+    <div id="tabDetails" class="hidden">
+      <div class="detail-row"><span>Name</span><span id="dName"></span></div>
+      <div class="detail-row"><span>Roll number</span><span id="dRoll"></span></div>
+      <div class="detail-row"><span>Mobile number</span><span id="dMobile"></span></div>
+      <div class="detail-row"><span>Room number</span><span id="dRoom"></span></div>
+      <p class="sub" style="margin-top:14px;">To change these details, contact the hostel admin.</p>
+    </div>
+
+    <button class="secondary" onclick="logout()">Sign out</button>
+  </div>
+</div>
+
+<script>
+  const API = ""; // same-origin; set to your backend URL if hosted separately, e.g. "https://yourhostelapp.example.com"
+  let creds = JSON.parse(localStorage.getItem("hostel_creds") || "null");
+  let scanner = null;
+
+  if (creds) showScanView();
+
+  async function login() {
+    const roll_no = document.getElementById("roll").value.trim();
+    const password = document.getElementById("pass").value;
+    const errBox = document.getElementById("loginErr");
+    errBox.textContent = "";
+    if (!roll_no || !password) { errBox.textContent = "Enter both fields."; return; }
+
+    try {
+      const res = await fetch(`${API}/api/students/login`, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ roll_no, password })
+      });
+      if (!res.ok) { errBox.textContent = "Incorrect roll number or password."; return; }
+      const data = await res.json();
+      creds = { roll_no, password, name: data.name, mobile_no: data.mobile_no, room_no: data.room_no };
+      localStorage.setItem("hostel_creds", JSON.stringify(creds));
+      showScanView();
+    } catch (e) {
+      errBox.textContent = "Couldn't reach the server. Check your connection.";
+    }
+  }
+
+  function logout() {
+    localStorage.removeItem("hostel_creds");
+    creds = null;
+    if (scanner) scanner.stop().catch(()=>{});
+    document.getElementById("scanView").classList.add("hidden");
+    document.getElementById("loginView").classList.remove("hidden");
+  }
+
+  function showScanView() {
+    document.getElementById("loginView").classList.add("hidden");
+    document.getElementById("scanView").classList.remove("hidden");
+    document.getElementById("whoami").textContent = `Signed in as ${creds.name} (${creds.roll_no})`;
+    document.getElementById("dName").textContent = creds.name;
+    document.getElementById("dRoll").textContent = creds.roll_no;
+    document.getElementById("dMobile").textContent = creds.mobile_no || "—";
+    document.getElementById("dRoom").textContent = creds.room_no || "—";
+    switchTab("scan");
+  }
+
+  function switchTab(tab) {
+    const isScan = tab === "scan";
+    document.getElementById("tabScan").classList.toggle("hidden", !isScan);
+    document.getElementById("tabDetails").classList.toggle("hidden", isScan);
+    document.getElementById("tabScanBtn").classList.toggle("active", isScan);
+    document.getElementById("tabDetailsBtn").classList.toggle("active", !isScan);
+    if (isScan) {
+      startScanner();
+    } else if (scanner) {
+      scanner.stop().catch(() => {});
+    }
+  }
+
+  function startScanner() {
+    document.getElementById("resultBox").classList.add("hidden");
+    document.getElementById("reader").classList.remove("hidden");
+    if (scanner) { scanner.stop().catch(()=>{}); }
+    scanner = new Html5Qrcode("reader");
+    scanner.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: 230 },
+      onScanSuccess,
+      () => {}
+    ).catch(() => {
+      document.getElementById("reader").textContent = "Camera unavailable — check browser permissions.";
+    });
+  }
+
+  async function onScanSuccess(qr_token) {
+    scanner.stop().catch(()=>{});
+    document.getElementById("reader").classList.add("hidden");
+
+    let attempts = 0;
+    async function trySubmit() {
+      try {
+        const res = await fetch(`${API}/api/scan`, {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ qr_token, roll_no: creds.roll_no, password: creds.password })
+        });
+        const data = await res.json();
+        renderResult(data);
+      } catch (e) {
+        attempts++;
+        if (attempts < 5) { setTimeout(trySubmit, 1500); }  // silent retry on flaky network
+        else renderResult({ status: "invalid", message: "No connection — please scan again." });
+      }
+    }
+    trySubmit();
+  }
+
+  function renderResult(data) {
+    const box = document.getElementById("resultBox");
+    box.className = `status ${data.status}`;
+    const time = data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : "";
+    box.innerHTML = `${data.message}${time ? `<span class="time">${time}</span>` : ""}`;
+    box.classList.remove("hidden");
+  }
+</script>
+</body>
+</html>

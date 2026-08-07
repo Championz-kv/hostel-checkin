@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Hostel Check-in — Admin</title>
+<style>
+  :root {
+    --bg: #0f1319; --panel: #171f28; --border: #26313d; --text: #e8edf2;
+    --muted: #7d8b98; --accent: #3fb98c; --danger: #e2584d; --warn: #d9a441;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); padding: 24px; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 1.4rem; margin-bottom: 4px; }
+  h3 { margin-top: 0; }
+  p.sub { color: var(--muted); margin-top: 0; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+  label { display:block; font-size: 0.8rem; color: var(--muted); margin: 12px 0 6px; }
+  label:first-child { margin-top: 0; }
+  input, select { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: #0d1217; color: var(--text); font-size: 0.95rem; }
+  button { padding: 10px 16px; border-radius: 8px; border: none; background: var(--accent); color: #06231a; font-weight: 600; cursor: pointer; margin-top: 14px; }
+  button.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); margin-left: 8px; }
+  button.danger { background: var(--danger); color: #fff; }
+  button.small { padding: 6px 10px; font-size: 0.8rem; margin: 0; }
+  .qr-box { text-align: center; margin-top: 16px; }
+  .qr-box img { width: 180px; height: 180px; background: #fff; border-radius: 8px; padding: 8px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.88rem; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; }
+  .pill { display:inline-block; padding: 2px 8px; border-radius: 20px; font-size: 0.75rem; font-weight: 600; }
+  .pill.success { background: rgba(63,185,140,0.15); color: var(--accent); }
+  .pill.duplicate { background: rgba(217,164,65,0.15); color: var(--warn); }
+  .pill.active { background: rgba(63,185,140,0.15); color: var(--accent); }
+  .pill.closed { background: rgba(125,139,152,0.2); color: var(--muted); }
+  .toolbar { display:flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .muted { color: var(--muted); font-size: 0.85rem; }
+  .hidden { display: none; }
+  .nav { display:flex; gap: 6px; margin: 18px 0; background:#0d1217; padding:4px; border-radius:10px; max-width: 460px; }
+  .nav button { flex:1; background: transparent; color: var(--muted); font-weight:500; margin:0; }
+  .nav button.active { background: var(--panel); color: var(--text); }
+  .grid { display: grid; grid-template-columns: 320px 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover { background: rgba(255,255,255,0.03); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Hostel Check-in — Admin</h1>
+  <p class="sub">Create sessions, manage students, review past registers.</p>
+
+  <div id="keyGate" class="card" style="max-width:340px;">
+    <label for="adminKey">Admin key</label>
+    <input id="adminKey" type="password" placeholder="Set via ADMIN_KEY on the server" />
+    <button onclick="saveKey()">Continue</button>
+  </div>
+
+  <div id="mainView" class="hidden">
+    <div class="nav">
+      <button id="navSessions" class="active" onclick="switchSection('sessions')">Sessions</button>
+      <button id="navStudents" onclick="switchSection('students')">Students</button>
+      <button id="navRegisters" onclick="switchSection('registers')">Registers</button>
+    </div>
+
+    <!-- SESSIONS -->
+    <div id="secSessions" class="grid">
+      <div class="card">
+        <h3>New session</h3>
+        <label for="label">Label</label>
+        <input id="label" placeholder="Morning out - 04 Aug 2026" />
+        <label for="type">Type</label>
+        <select id="type"><option value="out">Out</option><option value="in">In</option></select>
+        <label for="date">Date</label>
+        <input id="date" type="date" />
+        <button onclick="createSession()">Generate QR</button>
+
+        <div id="qrResult" class="qr-box hidden">
+          <img id="qrImg" />
+          <p class="muted" id="qrLabel"></p>
+        </div>
+
+        <hr style="border-color: var(--border); margin: 18px 0;" />
+        <label for="sessionPicker">View a session</label>
+        <select id="sessionPicker" onchange="loadLogs()"></select>
+        <div class="toolbar">
+          <button class="ghost" onclick="exportCsv()">Export CSV</button>
+          <button class="ghost" onclick="closeSession()">Close session</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="toolbar">
+          <h3 style="margin:0;">Live entries</h3>
+          <span class="muted" id="countLabel"></span>
+        </div>
+        <table>
+          <thead><tr><th>Name</th><th>Roll No.</th><th>Room</th><th>Mobile</th><th>Time</th><th>Status</th></tr></thead>
+          <tbody id="logRows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- STUDENTS -->
+    <div id="secStudents" class="hidden grid">
+      <div class="card">
+        <h3>Add student</h3>
+        <label for="sRoll">Roll number</label>
+        <input id="sRoll" placeholder="CS103" />
+        <label for="sName">Name</label>
+        <input id="sName" placeholder="Full name" />
+        <label for="sMobile">Mobile number</label>
+        <input id="sMobile" placeholder="98765xxxxx" />
+        <label for="sRoom">Room number</label>
+        <input id="sRoom" placeholder="A-103" />
+        <label for="sPass">Temporary password</label>
+        <input id="sPass" placeholder="Given to the student to log in" />
+        <div class="muted" id="addStudentMsg" style="min-height:1em;"></div>
+        <button onclick="addStudent()">Add student</button>
+      </div>
+
+      <div class="card">
+        <h3>Manage students</h3>
+        <input id="studentSearch" placeholder="Search by name or roll number..." oninput="searchStudents()" />
+        <table>
+          <thead><tr><th>Roll No.</th><th>Name</th><th>Room</th><th>Mobile</th></tr></thead>
+          <tbody id="studentRows"></tbody>
+        </table>
+
+        <div id="editPanel" class="hidden" style="margin-top:18px; border-top:1px solid var(--border); padding-top:16px;">
+          <h3>Edit student</h3>
+          <label>Roll number</label>
+          <input id="eRoll" disabled />
+          <label for="eName">Name</label>
+          <input id="eName" />
+          <label for="eMobile">Mobile number</label>
+          <input id="eMobile" />
+          <label for="eRoom">Room number</label>
+          <input id="eRoom" />
+          <div class="toolbar">
+            <button onclick="saveStudent()">Save changes</button>
+            <button class="danger" onclick="removeStudent()">Remove student</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- REGISTERS -->
+    <div id="secRegisters" class="hidden card">
+      <h3>Previous registers</h3>
+      <p class="sub">All sessions created so far, most recent first.</p>
+      <table>
+        <thead><tr><th>Label</th><th>Type</th><th>Date</th><th>Status</th><th>Entries</th><th></th></tr></thead>
+        <tbody id="registerRows"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  const API = ""; // same-origin; point at your backend URL if hosted separately
+  let adminKey = localStorage.getItem("hostel_admin_key") || "";
+  let currentSessionId = null;
+  let editingStudentId = null;
+
+  if (adminKey) unlockView();
+
+  function saveKey() {
+    adminKey = document.getElementById("adminKey").value.trim();
+    if (!adminKey) return;
+    localStorage.setItem("hostel_admin_key", adminKey);
+    unlockView();
+  }
+
+  function unlockView() {
+    document.getElementById("keyGate").classList.add("hidden");
+    document.getElementById("mainView").classList.remove("hidden");
+    document.getElementById("date").valueAsDate = new Date();
+    refreshSessionList();
+  }
+
+  function switchSection(name) {
+    ["sessions", "students", "registers"].forEach(s => {
+      document.getElementById(`sec${cap(s)}`).classList.toggle("hidden", s !== name);
+      document.getElementById(`nav${cap(s)}`).classList.toggle("active", s === name);
+    });
+    if (name === "students") searchStudents();
+    if (name === "registers") loadRegisters();
+  }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  async function api(path, opts = {}) {
+    const res = await fetch(`${API}${path}`, {
+      ...opts,
+      headers: { "Content-Type": "application/json", "X-Admin-Key": adminKey, ...(opts.headers || {}) },
+    });
+    if (res.status === 403) { alert("Admin key rejected — check the key and try again."); throw new Error("forbidden"); }
+    return res;
+  }
+
+  // ---------- Sessions ----------
+
+  async function createSession() {
+    const label = document.getElementById("label").value.trim();
+    const session_type = document.getElementById("type").value;
+    const date = document.getElementById("date").value;
+    if (!label || !date) { alert("Fill in label and date."); return; }
+
+    const res = await api("/api/admin/sessions", { method: "POST", body: JSON.stringify({ label, session_type, date }) });
+    const data = await res.json();
+    document.getElementById("qrImg").src = data.qr_image_url;
+    document.getElementById("qrLabel").textContent = data.label + " — print this for the gate";
+    document.getElementById("qrResult").classList.remove("hidden");
+    await refreshSessionList();
+    document.getElementById("sessionPicker").value = data.id;
+    currentSessionId = data.id;
+    loadLogs();
+  }
+
+  async function refreshSessionList() {
+    const res = await api("/api/admin/sessions");
+    const sessions = await res.json();
+    const picker = document.getElementById("sessionPicker");
+    const prev = picker.value;
+    picker.innerHTML = sessions.map(s => `<option value="${s.id}">${s.label} (${s.status})</option>`).join("");
+    if (prev) picker.value = prev;
+    if (sessions.length && !currentSessionId) { currentSessionId = sessions[0].id; picker.value = currentSessionId; }
+    return sessions;
+  }
+
+  async function loadLogs() {
+    currentSessionId = document.getElementById("sessionPicker").value;
+    if (!currentSessionId) return;
+    const res = await api(`/api/admin/sessions/${currentSessionId}/logs`);
+    const logs = await res.json();
+    document.getElementById("countLabel").textContent = `${logs.length} marked`;
+    document.getElementById("logRows").innerHTML = logs.map(l => `
+      <tr>
+        <td>${l.name}</td><td>${l.roll_no}</td><td>${l.room_no}</td><td>${l.mobile_no}</td>
+        <td>${new Date(l.timestamp).toLocaleTimeString()}</td>
+        <td><span class="pill ${l.status}">${l.status}</span></td>
+      </tr>`).join("");
+  }
+
+  function exportCsv() {
+    if (!currentSessionId) return;
+    window.open(`${API}/api/admin/sessions/${currentSessionId}/export?admin_key=${encodeURIComponent(adminKey)}`, "_blank");
+  }
+
+  async function closeSession() {
+    if (!currentSessionId) return;
+    if (!confirm("Close this session? No more scans will be accepted.")) return;
+    await api(`/api/admin/sessions/${currentSessionId}/close`, { method: "POST" });
+    refreshSessionList();
+  }
+
+  setInterval(() => { if (currentSessionId && !document.getElementById("secSessions").classList.contains("hidden")) loadLogs(); }, 4000);
+
+  // ---------- Students ----------
+
+  async function addStudent() {
+    const roll_no = document.getElementById("sRoll").value.trim();
+    const name = document.getElementById("sName").value.trim();
+    const mobile_no = document.getElementById("sMobile").value.trim();
+    const room_no = document.getElementById("sRoom").value.trim();
+    const password = document.getElementById("sPass").value;
+    const msg = document.getElementById("addStudentMsg");
+    if (!roll_no || !name || !mobile_no || !room_no || !password) { msg.textContent = "Fill in every field."; return; }
+
+    const res = await fetch(`${API}/api/students/register`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roll_no, name, mobile_no, room_no, password }),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      msg.textContent = err.detail || "Could not add student.";
+      return;
+    }
+    msg.textContent = `Added ${name}. Share the roll number and password with them.`;
+    ["sRoll","sName","sMobile","sRoom","sPass"].forEach(id => document.getElementById(id).value = "");
+    searchStudents();
+  }
+
+  async function searchStudents() {
+    const q = document.getElementById("studentSearch").value.trim();
+    const res = await api(`/api/admin/students${q ? "?q=" + encodeURIComponent(q) : ""}`);
+    const students = await res.json();
+    document.getElementById("studentRows").innerHTML = students.map(s => `
+      <tr class="clickable" onclick='openEdit(${JSON.stringify(s)})'>
+        <td>${s.roll_no}</td><td>${s.name}</td><td>${s.room_no}</td><td>${s.mobile_no}</td>
+      </tr>`).join("") || `<tr><td colspan="4" class="muted">No students found.</td></tr>`;
+  }
+
+  function openEdit(s) {
+    editingStudentId = s.id;
+    document.getElementById("eRoll").value = s.roll_no;
+    document.getElementById("eName").value = s.name;
+    document.getElementById("eMobile").value = s.mobile_no;
+    document.getElementById("eRoom").value = s.room_no;
+    document.getElementById("editPanel").classList.remove("hidden");
+  }
+
+  async function saveStudent() {
+    if (!editingStudentId) return;
+    const name = document.getElementById("eName").value.trim();
+    const mobile_no = document.getElementById("eMobile").value.trim();
+    const room_no = document.getElementById("eRoom").value.trim();
+    await api(`/api/admin/students/${editingStudentId}`, { method: "PUT", body: JSON.stringify({ name, mobile_no, room_no }) });
+    document.getElementById("editPanel").classList.add("hidden");
+    editingStudentId = null;
+    searchStudents();
+  }
+
+  async function removeStudent() {
+    if (!editingStudentId) return;
+    if (!confirm("Remove this student? This also deletes their scan history.")) return;
+    await api(`/api/admin/students/${editingStudentId}`, { method: "DELETE" });
+    document.getElementById("editPanel").classList.add("hidden");
+    editingStudentId = null;
+    searchStudents();
+  }
+
+  // ---------- Registers (history) ----------
+
+  async function loadRegisters() {
+    const sessions = await refreshSessionList();
+    document.getElementById("registerRows").innerHTML = sessions.map(s => `
+      <tr>
+        <td>${s.label}</td><td>${s.type}</td><td>${s.date}</td>
+        <td><span class="pill ${s.status}">${s.status}</span></td>
+        <td>${s.entry_count}</td>
+        <td><button class="small ghost" onclick="viewFromRegisters(${s.id})">View</button></td>
+      </tr>`).join("");
+  }
+
+  function viewFromRegisters(id) {
+    currentSessionId = id;
+    switchSection("sessions");
+    document.getElementById("sessionPicker").value = id;
+    loadLogs();
+  }
+</script>
+</body>
+</html>
