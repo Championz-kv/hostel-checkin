@@ -35,7 +35,7 @@
   .pill.closed { background: rgba(125,139,152,0.2); color: var(--muted); }
   .toolbar { display:flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
   .muted { color: var(--muted); font-size: 0.85rem; }
-  .hidden { display: none; }
+  .hidden { display: none !important; }
   .nav { display:flex; gap: 6px; margin: 18px 0; background:#0d1217; padding:4px; border-radius:10px; max-width: 460px; }
   .nav button { flex:1; background: transparent; color: var(--muted); font-weight:500; margin:0; }
   .nav button.active { background: var(--panel); color: var(--text); }
@@ -53,14 +53,18 @@
   <div id="keyGate" class="card" style="max-width:340px;">
     <label for="adminKey">Admin key</label>
     <input id="adminKey" type="password" placeholder="Set via ADMIN_KEY on the server" />
+    <div class="muted" id="keyErr" style="color: var(--danger); min-height: 1em;"></div>
     <button onclick="saveKey()">Continue</button>
   </div>
 
   <div id="mainView" class="hidden">
-    <div class="nav">
-      <button id="navSessions" class="active" onclick="switchSection('sessions')">Sessions</button>
-      <button id="navStudents" onclick="switchSection('students')">Students</button>
-      <button id="navRegisters" onclick="switchSection('registers')">Registers</button>
+    <div class="toolbar">
+      <div class="nav" style="margin:0;">
+        <button id="navSessions" class="active" onclick="switchSection('sessions')">Sessions</button>
+        <button id="navStudents" onclick="switchSection('students')">Students</button>
+        <button id="navRegisters" onclick="switchSection('registers')">Registers</button>
+      </div>
+      <button class="ghost" style="margin-top:0;" onclick="signOutAdmin()">Sign out</button>
     </div>
 
     <!-- SESSIONS -->
@@ -172,11 +176,30 @@
     unlockView();
   }
 
-  function unlockView() {
+  async function unlockView() {
+    const res = await fetch(`${API}/api/admin/sessions`, { headers: { "X-Admin-Key": adminKey } });
+    if (res.status === 403) {
+      localStorage.removeItem("hostel_admin_key");
+      adminKey = "";
+      document.getElementById("keyErr").textContent = "That admin key was rejected — check it and try again.";
+      document.getElementById("keyGate").classList.remove("hidden");
+      document.getElementById("mainView").classList.add("hidden");
+      return;
+    }
+    document.getElementById("keyErr").textContent = "";
     document.getElementById("keyGate").classList.add("hidden");
     document.getElementById("mainView").classList.remove("hidden");
     document.getElementById("date").valueAsDate = new Date();
     refreshSessionList();
+  }
+
+  function signOutAdmin() {
+    localStorage.removeItem("hostel_admin_key");
+    adminKey = "";
+    currentSessionId = null;
+    document.getElementById("adminKey").value = "";
+    document.getElementById("mainView").classList.add("hidden");
+    document.getElementById("keyGate").classList.remove("hidden");
   }
 
   function switchSection(name) {
