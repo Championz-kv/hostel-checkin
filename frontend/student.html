@@ -128,10 +128,16 @@
     }
   }
 
-  function logout() {
+  async function safeStopScanner() {
+    if (!scanner) return;
+    try { await scanner.stop(); } catch (e) {}
+    try { await scanner.clear(); } catch (e) {}
+  }
+
+  async function logout() {
+    await safeStopScanner();
     localStorage.removeItem("hostel_creds");
     creds = null;
-    if (scanner) scanner.stop().catch(()=>{});
     document.getElementById("scanView").classList.add("hidden");
     document.getElementById("loginView").classList.remove("hidden");
   }
@@ -147,36 +153,35 @@
     switchTab("scan");
   }
 
-  function switchTab(tab) {
+  async function switchTab(tab) {
     const isScan = tab === "scan";
     document.getElementById("tabScan").classList.toggle("hidden", !isScan);
     document.getElementById("tabDetails").classList.toggle("hidden", isScan);
     document.getElementById("tabScanBtn").classList.toggle("active", isScan);
     document.getElementById("tabDetailsBtn").classList.toggle("active", !isScan);
-    if (isScan) {
-      startScanner();
-    } else if (scanner) {
-      scanner.stop().catch(() => {});
+    if (isScan) { startScanner(); } else { await safeStopScanner(); }
+  }
+
+  async function startScanner() {
+    document.getElementById("resultBox").classList.add("hidden");
+    document.getElementById("reader").classList.remove("hidden");
+    await safeStopScanner();
+    document.getElementById("reader").innerHTML = ""; // drop any leftover video/UI from the previous instance
+    scanner = new Html5Qrcode("reader");
+    try {
+      await scanner.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: 230 },
+        onScanSuccess,
+        () => {}
+      );
+    } catch (e) {
+      document.getElementById("reader").textContent = "Camera unavailable — check browser permissions.";
     }
   }
 
-  function startScanner() {
-    document.getElementById("resultBox").classList.add("hidden");
-    document.getElementById("reader").classList.remove("hidden");
-    if (scanner) { scanner.stop().catch(()=>{}); }
-    scanner = new Html5Qrcode("reader");
-    scanner.start(
-      { facingMode: "environment" },
-      { fps: 10, qrbox: 230 },
-      onScanSuccess,
-      () => {}
-    ).catch(() => {
-      document.getElementById("reader").textContent = "Camera unavailable — check browser permissions.";
-    });
-  }
-
   async function onScanSuccess(qr_token) {
-    scanner.stop().catch(()=>{});
+    await safeStopScanner();
     document.getElementById("reader").classList.add("hidden");
 
     let attempts = 0;

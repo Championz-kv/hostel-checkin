@@ -17,21 +17,37 @@ pip install -r requirements.txt
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-Two dummy student accounts are seeded automatically the first time the server starts
-(only if the students table is empty):
+Two dummy student accounts and two admin accounts are seeded automatically the first time
+the server starts (only if the admins table is empty):
 
-| Roll number | Password | Name |
-|---|---|---|
-| CS101 | test123 | Aarav Sharma |
-| CS102 | test123 | Priya Nair |
+| Role | Username/Roll no. | Password | Notes |
+|---|---|---|---|
+| Master admin | `masteradmin` | `master123` | Can create other admins, view everything across all hostels |
+| Demo admin | `admin` | `admin123` | A regular hostel warden account — owns the two dummy students below |
+| Student | `CS101` | `test123` | Aarav Sharma |
+| Student | `CS102` | `test123` | Priya Nair |
 
-Admin key defaults to `changeme123` unless you set `ADMIN_KEY`.
+## How the multi-admin setup works
+
+Each admin (warden) now has their **own** students, sessions, and registers — completely
+separate from every other admin. Logging in as `admin` will never show you another
+warden's students or sessions, and vice versa. This mirrors different hostel blocks each
+running their own check-in system under one deployment.
+
+The **master admin** sits above all of that: it can create new admin accounts (Master tab →
+Add admin) and see every student and every register across every admin, each labeled with
+which admin/hostel it belongs to. A master admin does *not* automatically inherit a regular
+admin's own student list — think of "master" as a separate oversight role, not just another
+warden with extra students.
+
+Log in at `/admin` with either account to see the difference — the Master tab only appears
+for `masteradmin`.
 
 ## Testing from your laptop only
 
 Open:
 - `http://localhost:8000/scan` — log in with CS101 / test123, try the "View details" tab, then hit "Scan again" to trigger the camera (there's no real QR to scan yet without an admin session).
-- `http://localhost:8000/admin` — enter the admin key, create a session in the **Sessions** tab, add/search/edit/remove students in the **Students** tab, browse past sessions in the **Registers** tab.
+- `http://localhost:8000/admin` — log in with `admin` / `admin123` (or `masteradmin` / `master123` to see the Master tab), create a session in **Sessions**, add/search/edit/remove students in **Students**, browse every session you've made (active or closed) in **Registers**.
 
 ## Testing with your phone too
 
@@ -61,11 +77,10 @@ export DATABASE_URL="mysql+pymysql://<user>:<password>@localhost:3306/hostel_che
 ```
 Leave it unset to keep using SQLite (fine for a pilot with one hostel block).
 
-**3. The admin key**
-Set your own instead of the default:
-```bash
-export ADMIN_KEY="something-only-wardens-know"
-```
+**3. Real admin accounts**
+Before a real pilot, sign in as `masteradmin`, change its password (via the API for now —
+no "change password" UI yet, flagged below), and create one admin account per warden/hostel
+block from the Master tab. Don't leave the demo `admin`/`admin123` account active in production.
 
 **4. A domain or fixed local IP**
 Students' phones need a URL to reach the server — either a real domain (if hosted online)
@@ -91,4 +106,6 @@ After creating a session in the admin panel, the QR image appears — download/s
 - Bulk student roster import (CSV upload) — for now, add students one at a time from the admin panel's Students tab
 - Offline scan queue if a phone briefly loses signal mid-scan (current version silently
   retries for ~7 seconds before giving up)
-- Editing/removing individual scan entries from the admin panel (you can currently view, export, and close a session, and edit/remove students, but not hand-correct a single log row)
+- Editing/removing individual scan entries from the admin panel
+- Changing your own admin password from the UI (currently needs a direct database/API change)
+- Removing/deactivating an admin account from the Master tab (you can add, not yet remove)

@@ -62,3 +62,24 @@ class LogEntry(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class AdminLogin(BaseModel):
+    username: str
+    password: str
+
+
+class AdminCreate(BaseModel):
+    username: str
+    name: str
+    password: str
+
+
+class AdminOut(BaseModel):
+    id: int
+    username: str
+    name: str
+    is_master: bool
+
+    class Config:
+        from_attributes = True

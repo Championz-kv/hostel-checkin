@@ -33,16 +33,18 @@
   .pill.duplicate { background: rgba(217,164,65,0.15); color: var(--warn); }
   .pill.active { background: rgba(63,185,140,0.15); color: var(--accent); }
   .pill.closed { background: rgba(125,139,152,0.2); color: var(--muted); }
+  .pill.master { background: rgba(217,164,65,0.15); color: var(--warn); }
   .toolbar { display:flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
   .muted { color: var(--muted); font-size: 0.85rem; }
   .hidden { display: none !important; }
-  .nav { display:flex; gap: 6px; margin: 18px 0; background:#0d1217; padding:4px; border-radius:10px; max-width: 460px; }
-  .nav button { flex:1; background: transparent; color: var(--muted); font-weight:500; margin:0; }
+  .nav { display:flex; gap: 6px; background:#0d1217; padding:4px; border-radius:10px; max-width: 560px; }
+  .nav button { flex:1; background: transparent; color: var(--muted); font-weight:500; margin:0; white-space: nowrap; }
   .nav button.active { background: var(--panel); color: var(--text); }
   .grid { display: grid; grid-template-columns: 320px 1fr; gap: 20px; align-items: start; }
   @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
   tr.clickable { cursor: pointer; }
   tr.clickable:hover { background: rgba(255,255,255,0.03); }
+  .err { color: var(--danger); font-size: 0.85rem; min-height: 1em; margin: 4px 0; }
 </style>
 </head>
 <body>
@@ -50,21 +52,27 @@
   <h1>Hostel Check-in — Admin</h1>
   <p class="sub">Create sessions, manage students, review past registers.</p>
 
-  <div id="keyGate" class="card" style="max-width:340px;">
-    <label for="adminKey">Admin key</label>
-    <input id="adminKey" type="password" placeholder="Set via ADMIN_KEY on the server" />
-    <div class="muted" id="keyErr" style="color: var(--danger); min-height: 1em;"></div>
-    <button onclick="saveKey()">Continue</button>
+  <div id="loginGate" class="card" style="max-width:340px;">
+    <label for="username">Username</label>
+    <input id="username" placeholder="admin" />
+    <label for="password">Password</label>
+    <input id="password" type="password" placeholder="••••••••" />
+    <div class="err" id="loginErr"></div>
+    <button onclick="doLogin()">Sign in</button>
   </div>
 
   <div id="mainView" class="hidden">
-    <div class="toolbar">
-      <div class="nav" style="margin:0;">
+    <div class="toolbar" style="margin-bottom:18px;">
+      <div class="nav">
         <button id="navSessions" class="active" onclick="switchSection('sessions')">Sessions</button>
         <button id="navStudents" onclick="switchSection('students')">Students</button>
         <button id="navRegisters" onclick="switchSection('registers')">Registers</button>
+        <button id="navMaster" class="hidden" onclick="switchSection('master')">Master</button>
       </div>
-      <button class="ghost" style="margin-top:0;" onclick="signOutAdmin()">Sign out</button>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span class="muted" id="whoami"></span>
+        <button class="ghost" style="margin-top:0;" onclick="signOut()">Sign out</button>
+      </div>
     </div>
 
     <!-- SESSIONS -->
@@ -85,7 +93,7 @@
         </div>
 
         <hr style="border-color: var(--border); margin: 18px 0;" />
-        <label for="sessionPicker">View a session</label>
+        <label for="sessionPicker">View an active session</label>
         <select id="sessionPicker" onchange="loadLogs()"></select>
         <div class="toolbar">
           <button class="ghost" onclick="exportCsv()">Export CSV</button>
@@ -152,72 +160,155 @@
     <!-- REGISTERS -->
     <div id="secRegisters" class="hidden card">
       <h3>Previous registers</h3>
-      <p class="sub">All sessions created so far, most recent first.</p>
+      <p class="sub">Every session you've created, most recent first.</p>
       <table>
         <thead><tr><th>Label</th><th>Type</th><th>Date</th><th>Status</th><th>Entries</th><th></th></tr></thead>
         <tbody id="registerRows"></tbody>
       </table>
+    </div>
+
+    <!-- MASTER -->
+    <div id="secMaster" class="hidden">
+      <div class="grid">
+        <div class="card">
+          <h3>Add admin</h3>
+          <label for="mUsername">Username</label>
+          <input id="mUsername" placeholder="warden2" />
+          <label for="mName">Name</label>
+          <input id="mName" placeholder="Full name" />
+          <label for="mPassword">Password</label>
+          <input id="mPassword" placeholder="Given to the admin to log in" />
+          <div class="muted" id="addAdminMsg" style="min-height:1em;"></div>
+          <button onclick="addAdmin()">Add admin</button>
+        </div>
+        <div class="card">
+          <h3>All admins</h3>
+          <table>
+            <thead><tr><th>Username</th><th>Name</th><th>Role</th></tr></thead>
+            <tbody id="adminRows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:20px;">
+        <h3>All students (every hostel)</h3>
+        <table>
+          <thead><tr><th>Roll No.</th><th>Name</th><th>Room</th><th>Mobile</th><th>Admin</th></tr></thead>
+          <tbody id="allStudentRows"></tbody>
+        </table>
+      </div>
+
+      <div class="card" style="margin-top:20px;">
+        <h3>All registers (every hostel)</h3>
+        <table>
+          <thead><tr><th>Label</th><th>Date</th><th>Status</th><th>Entries</th><th>Admin</th><th></th></tr></thead>
+          <tbody id="allRegisterRows"></tbody>
+        </table>
+      </div>
+
+      <div id="masterLogView" class="card hidden" style="margin-top:20px;">
+        <div class="toolbar">
+          <h3 id="masterLogTitle" style="margin:0;"></h3>
+          <div>
+            <button class="ghost small" style="margin-top:0;" onclick="masterExportCsv()">Export CSV</button>
+            <button class="ghost small" style="margin-top:0;" onclick="document.getElementById('masterLogView').classList.add('hidden')">Close</button>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>Name</th><th>Roll No.</th><th>Room</th><th>Mobile</th><th>Time</th><th>Status</th></tr></thead>
+          <tbody id="masterLogRows"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 </div>
 
 <script>
   const API = ""; // same-origin; point at your backend URL if hosted separately
-  let adminKey = localStorage.getItem("hostel_admin_key") || "";
+  let adminToken = localStorage.getItem("hostel_admin_token") || "";
+  let isMaster = localStorage.getItem("hostel_admin_is_master") === "true";
+  let adminNameCache = localStorage.getItem("hostel_admin_name") || "";
   let currentSessionId = null;
   let editingStudentId = null;
+  let masterViewingSessionId = null;
 
-  if (adminKey) unlockView();
+  if (adminToken) verifyAndUnlock();
 
-  function saveKey() {
-    adminKey = document.getElementById("adminKey").value.trim();
-    if (!adminKey) return;
-    localStorage.setItem("hostel_admin_key", adminKey);
+  async function doLogin() {
+    const username = document.getElementById("username").value.trim();
+    const password = document.getElementById("password").value;
+    const err = document.getElementById("loginErr");
+    err.textContent = "";
+    if (!username || !password) { err.textContent = "Enter both fields."; return; }
+
+    try {
+      const res = await fetch(`${API}/api/admin/login`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      if (!res.ok) { err.textContent = "Incorrect username or password."; return; }
+      const data = await res.json();
+      adminToken = data.token;
+      isMaster = data.is_master;
+      adminNameCache = data.name;
+      localStorage.setItem("hostel_admin_token", adminToken);
+      localStorage.setItem("hostel_admin_is_master", String(isMaster));
+      localStorage.setItem("hostel_admin_name", adminNameCache);
+      unlockView();
+    } catch (e) {
+      err.textContent = "Couldn't reach the server. Check your connection.";
+    }
+  }
+
+  async function verifyAndUnlock() {
+    const res = await fetch(`${API}/api/admin/sessions`, { headers: { "X-Admin-Token": adminToken } });
+    if (res.status === 403) {
+      localStorage.removeItem("hostel_admin_token");
+      adminToken = "";
+      document.getElementById("loginErr").textContent = "Your session expired — please sign in again.";
+      return;
+    }
     unlockView();
   }
 
-  async function unlockView() {
-    const res = await fetch(`${API}/api/admin/sessions`, { headers: { "X-Admin-Key": adminKey } });
-    if (res.status === 403) {
-      localStorage.removeItem("hostel_admin_key");
-      adminKey = "";
-      document.getElementById("keyErr").textContent = "That admin key was rejected — check it and try again.";
-      document.getElementById("keyGate").classList.remove("hidden");
-      document.getElementById("mainView").classList.add("hidden");
-      return;
-    }
-    document.getElementById("keyErr").textContent = "";
-    document.getElementById("keyGate").classList.add("hidden");
+  function unlockView() {
+    document.getElementById("loginGate").classList.add("hidden");
     document.getElementById("mainView").classList.remove("hidden");
+    document.getElementById("whoami").textContent = adminNameCache + (isMaster ? " (master)" : "");
+    document.getElementById("navMaster").classList.toggle("hidden", !isMaster);
     document.getElementById("date").valueAsDate = new Date();
     refreshSessionList();
   }
 
-  function signOutAdmin() {
-    localStorage.removeItem("hostel_admin_key");
-    adminKey = "";
-    currentSessionId = null;
-    document.getElementById("adminKey").value = "";
+  async function signOut() {
+    try { await api("/api/admin/logout", { method: "POST" }); } catch (e) {}
+    localStorage.removeItem("hostel_admin_token");
+    localStorage.removeItem("hostel_admin_is_master");
+    localStorage.removeItem("hostel_admin_name");
+    adminToken = ""; currentSessionId = null;
+    document.getElementById("username").value = "";
+    document.getElementById("password").value = "";
     document.getElementById("mainView").classList.add("hidden");
-    document.getElementById("keyGate").classList.remove("hidden");
+    document.getElementById("loginGate").classList.remove("hidden");
   }
 
   function switchSection(name) {
-    ["sessions", "students", "registers"].forEach(s => {
+    ["sessions", "students", "registers", "master"].forEach(s => {
       document.getElementById(`sec${cap(s)}`).classList.toggle("hidden", s !== name);
       document.getElementById(`nav${cap(s)}`).classList.toggle("active", s === name);
     });
     if (name === "students") searchStudents();
     if (name === "registers") loadRegisters();
+    if (name === "master") loadMasterView();
   }
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
   async function api(path, opts = {}) {
     const res = await fetch(`${API}${path}`, {
       ...opts,
-      headers: { "Content-Type": "application/json", "X-Admin-Key": adminKey, ...(opts.headers || {}) },
+      headers: { "Content-Type": "application/json", "X-Admin-Token": adminToken, ...(opts.headers || {}) },
     });
-    if (res.status === 403) { alert("Admin key rejected — check the key and try again."); throw new Error("forbidden"); }
+    if (res.status === 403) { alert("Session expired — please sign in again."); signOut(); throw new Error("forbidden"); }
     return res;
   }
 
@@ -241,19 +332,21 @@
   }
 
   async function refreshSessionList() {
-    const res = await api("/api/admin/sessions");
+    // Only active sessions belong in this dropdown — closed ones live in the Registers tab.
+    const res = await api("/api/admin/sessions?status=active");
     const sessions = await res.json();
     const picker = document.getElementById("sessionPicker");
     const prev = picker.value;
-    picker.innerHTML = sessions.map(s => `<option value="${s.id}">${s.label} (${s.status})</option>`).join("");
-    if (prev) picker.value = prev;
-    if (sessions.length && !currentSessionId) { currentSessionId = sessions[0].id; picker.value = currentSessionId; }
+    picker.innerHTML = sessions.map(s => `<option value="${s.id}">${s.label}</option>`).join("")
+      || `<option value="">No active sessions</option>`;
+    if (prev && sessions.some(s => String(s.id) === prev)) picker.value = prev;
+    else if (sessions.length) { currentSessionId = sessions[0].id; picker.value = currentSessionId; }
     return sessions;
   }
 
   async function loadLogs() {
     currentSessionId = document.getElementById("sessionPicker").value;
-    if (!currentSessionId) return;
+    if (!currentSessionId) { document.getElementById("logRows").innerHTML = ""; document.getElementById("countLabel").textContent = ""; return; }
     const res = await api(`/api/admin/sessions/${currentSessionId}/logs`);
     const logs = await res.json();
     document.getElementById("countLabel").textContent = `${logs.length} marked`;
@@ -267,14 +360,16 @@
 
   function exportCsv() {
     if (!currentSessionId) return;
-    window.open(`${API}/api/admin/sessions/${currentSessionId}/export?admin_key=${encodeURIComponent(adminKey)}`, "_blank");
+    window.open(`${API}/api/admin/sessions/${currentSessionId}/export?admin_token=${encodeURIComponent(adminToken)}`, "_blank");
   }
 
   async function closeSession() {
     if (!currentSessionId) return;
     if (!confirm("Close this session? No more scans will be accepted.")) return;
     await api(`/api/admin/sessions/${currentSessionId}/close`, { method: "POST" });
-    refreshSessionList();
+    currentSessionId = null;
+    await refreshSessionList();
+    loadLogs();
   }
 
   setInterval(() => { if (currentSessionId && !document.getElementById("secSessions").classList.contains("hidden")) loadLogs(); }, 4000);
@@ -290,9 +385,8 @@
     const msg = document.getElementById("addStudentMsg");
     if (!roll_no || !name || !mobile_no || !room_no || !password) { msg.textContent = "Fill in every field."; return; }
 
-    const res = await fetch(`${API}/api/students/register`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ roll_no, name, mobile_no, room_no, password }),
+    const res = await api("/api/admin/students", {
+      method: "POST", body: JSON.stringify({ roll_no, name, mobile_no, room_no, password }),
     });
     if (!res.ok) {
       const err = await res.json();
@@ -343,24 +437,102 @@
     searchStudents();
   }
 
-  // ---------- Registers (history) ----------
+  // ---------- Registers (own history — all statuses) ----------
 
   async function loadRegisters() {
-    const sessions = await refreshSessionList();
+    const res = await api("/api/admin/sessions");
+    const sessions = await res.json();
     document.getElementById("registerRows").innerHTML = sessions.map(s => `
       <tr>
         <td>${s.label}</td><td>${s.type}</td><td>${s.date}</td>
         <td><span class="pill ${s.status}">${s.status}</span></td>
         <td>${s.entry_count}</td>
-        <td><button class="small ghost" onclick="viewFromRegisters(${s.id})">View</button></td>
-      </tr>`).join("");
+        <td><button class="small ghost" onclick="viewFromRegisters(${s.id}, '${s.status}')">View</button></td>
+      </tr>`).join("") || `<tr><td colspan="6" class="muted">No sessions yet.</td></tr>`;
   }
 
-  function viewFromRegisters(id) {
+  async function viewFromRegisters(id, status) {
     currentSessionId = id;
     switchSection("sessions");
-    document.getElementById("sessionPicker").value = id;
-    loadLogs();
+    if (status === "active") {
+      await refreshSessionList();
+      document.getElementById("sessionPicker").value = id;
+      loadLogs();
+    } else {
+      // Closed sessions aren't in the active-only dropdown — show them read-only here instead.
+      const res = await api(`/api/admin/sessions/${id}/logs`);
+      const logs = await res.json();
+      document.getElementById("countLabel").textContent = `${logs.length} marked (closed)`;
+      document.getElementById("logRows").innerHTML = logs.map(l => `
+        <tr>
+          <td>${l.name}</td><td>${l.roll_no}</td><td>${l.room_no}</td><td>${l.mobile_no}</td>
+          <td>${new Date(l.timestamp).toLocaleTimeString()}</td>
+          <td><span class="pill ${l.status}">${l.status}</span></td>
+        </tr>`).join("");
+    }
+  }
+
+  // ---------- Master ----------
+
+  async function addAdmin() {
+    const username = document.getElementById("mUsername").value.trim();
+    const name = document.getElementById("mName").value.trim();
+    const password = document.getElementById("mPassword").value;
+    const msg = document.getElementById("addAdminMsg");
+    if (!username || !name || !password) { msg.textContent = "Fill in every field."; return; }
+
+    const res = await api("/api/master/admins", { method: "POST", body: JSON.stringify({ username, name, password }) });
+    if (!res.ok) {
+      const err = await res.json();
+      msg.textContent = err.detail || "Could not add admin.";
+      return;
+    }
+    msg.textContent = `Added ${name}. Share the username and password with them.`;
+    ["mUsername","mName","mPassword"].forEach(id => document.getElementById(id).value = "");
+    loadMasterView();
+  }
+
+  async function loadMasterView() {
+    const [admins, students, sessions] = await Promise.all([
+      api("/api/master/admins").then(r => r.json()),
+      api("/api/master/students").then(r => r.json()),
+      api("/api/master/sessions").then(r => r.json()),
+    ]);
+
+    document.getElementById("adminRows").innerHTML = admins.map(a => `
+      <tr><td>${a.username}</td><td>${a.name}</td>
+        <td>${a.is_master ? '<span class="pill master">master</span>' : 'admin'}</td></tr>`).join("");
+
+    document.getElementById("allStudentRows").innerHTML = students.map(s => `
+      <tr><td>${s.roll_no}</td><td>${s.name}</td><td>${s.room_no}</td><td>${s.mobile_no}</td><td>${s.admin_name || "—"}</td></tr>`).join("")
+      || `<tr><td colspan="5" class="muted">No students yet.</td></tr>`;
+
+    document.getElementById("allRegisterRows").innerHTML = sessions.map(s => `
+      <tr>
+        <td>${s.label}</td><td>${s.date}</td>
+        <td><span class="pill ${s.status}">${s.status}</span></td>
+        <td>${s.entry_count}</td><td>${s.admin_name || "—"}</td>
+        <td><button class="small ghost" onclick="masterViewSession(${s.id}, '${s.label.replace(/'/g, "\\'")}')">View</button></td>
+      </tr>`).join("") || `<tr><td colspan="6" class="muted">No sessions yet.</td></tr>`;
+  }
+
+  async function masterViewSession(id, label) {
+    masterViewingSessionId = id;
+    const res = await api(`/api/master/sessions/${id}/logs`);
+    const logs = await res.json();
+    document.getElementById("masterLogTitle").textContent = label;
+    document.getElementById("masterLogRows").innerHTML = logs.map(l => `
+      <tr>
+        <td>${l.name}</td><td>${l.roll_no}</td><td>${l.room_no}</td><td>${l.mobile_no}</td>
+        <td>${new Date(l.timestamp).toLocaleTimeString()}</td>
+        <td><span class="pill ${l.status}">${l.status}</span></td>
+      </tr>`).join("");
+    document.getElementById("masterLogView").classList.remove("hidden");
+  }
+
+  function masterExportCsv() {
+    if (!masterViewingSessionId) return;
+    window.open(`${API}/api/master/sessions/${masterViewingSessionId}/export?admin_token=${encodeURIComponent(adminToken)}`, "_blank");
   }
 </script>
 </body>
