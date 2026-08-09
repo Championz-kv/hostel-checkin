@@ -63,11 +63,13 @@
 
   <div id="mainView" class="hidden">
     <div class="toolbar" style="margin-bottom:18px;">
-      <div class="nav">
-        <button id="navSessions" class="active" onclick="switchSection('sessions')">Sessions</button>
+      <div class="nav" id="navBar">
+        <button id="navSessions" onclick="switchSection('sessions')">Sessions</button>
         <button id="navStudents" onclick="switchSection('students')">Students</button>
         <button id="navRegisters" onclick="switchSection('registers')">Registers</button>
-        <button id="navMaster" class="hidden" onclick="switchSection('master')">Master</button>
+        <button id="navMaster" onclick="switchSection('master')">Admins</button>
+        <button id="navAllStudents" onclick="switchSection('allstudents')">All students</button>
+        <button id="navAllRegisters" onclick="switchSection('allregisters')">All registers</button>
       </div>
       <div style="display:flex; align-items:center; gap:10px;">
         <span class="muted" id="whoami"></span>
@@ -75,8 +77,8 @@
       </div>
     </div>
 
-    <!-- SESSIONS -->
-    <div id="secSessions" class="grid">
+    <!-- SESSIONS (regular admin only) -->
+    <div id="secSessions" class="hidden grid">
       <div class="card">
         <h3>New session</h3>
         <label for="label">Label</label>
@@ -113,7 +115,7 @@
       </div>
     </div>
 
-    <!-- STUDENTS -->
+    <!-- STUDENTS (regular admin only) -->
     <div id="secStudents" class="hidden grid">
       <div class="card">
         <h3>Add student</h3>
@@ -157,7 +159,7 @@
       </div>
     </div>
 
-    <!-- REGISTERS -->
+    <!-- REGISTERS (regular admin only) -->
     <div id="secRegisters" class="hidden card">
       <h3>Previous registers</h3>
       <p class="sub">Every session you've created, most recent first.</p>
@@ -167,38 +169,40 @@
       </table>
     </div>
 
-    <!-- MASTER -->
-    <div id="secMaster" class="hidden">
-      <div class="grid">
-        <div class="card">
-          <h3>Add admin</h3>
-          <label for="mUsername">Username</label>
-          <input id="mUsername" placeholder="warden2" />
-          <label for="mName">Name</label>
-          <input id="mName" placeholder="Full name" />
-          <label for="mPassword">Password</label>
-          <input id="mPassword" placeholder="Given to the admin to log in" />
-          <div class="muted" id="addAdminMsg" style="min-height:1em;"></div>
-          <button onclick="addAdmin()">Add admin</button>
-        </div>
-        <div class="card">
-          <h3>All admins</h3>
-          <table>
-            <thead><tr><th>Username</th><th>Name</th><th>Role</th></tr></thead>
-            <tbody id="adminRows"></tbody>
-          </table>
-        </div>
+    <!-- MASTER: Admins (master only) -->
+    <div id="secMaster" class="hidden grid">
+      <div class="card">
+        <h3>Add admin</h3>
+        <label for="mUsername">Username</label>
+        <input id="mUsername" placeholder="warden2" />
+        <label for="mName">Name</label>
+        <input id="mName" placeholder="Full name" />
+        <label for="mPassword">Password</label>
+        <input id="mPassword" placeholder="Given to the admin to log in" />
+        <div class="muted" id="addAdminMsg" style="min-height:1em;"></div>
+        <button onclick="addAdmin()">Add admin</button>
       </div>
-
-      <div class="card" style="margin-top:20px;">
-        <h3>All students (every hostel)</h3>
+      <div class="card">
+        <h3>All admins</h3>
         <table>
-          <thead><tr><th>Roll No.</th><th>Name</th><th>Room</th><th>Mobile</th><th>Admin</th></tr></thead>
-          <tbody id="allStudentRows"></tbody>
+          <thead><tr><th>Username</th><th>Name</th><th>Role</th></tr></thead>
+          <tbody id="adminRows"></tbody>
         </table>
       </div>
+    </div>
 
-      <div class="card" style="margin-top:20px;">
+    <!-- MASTER: All students (master only) -->
+    <div id="secAllStudents" class="hidden card">
+      <h3>All students (every hostel)</h3>
+      <table>
+        <thead><tr><th>Roll No.</th><th>Name</th><th>Room</th><th>Mobile</th><th>Admin</th></tr></thead>
+        <tbody id="allStudentRows"></tbody>
+      </table>
+    </div>
+
+    <!-- MASTER: All registers (master only) -->
+    <div id="secAllRegisters" class="hidden">
+      <div class="card">
         <h3>All registers (every hostel)</h3>
         <table>
           <thead><tr><th>Label</th><th>Date</th><th>Status</th><th>Entries</th><th>Admin</th><th></th></tr></thead>
@@ -231,6 +235,14 @@
   let currentSessionId = null;
   let editingStudentId = null;
   let masterViewingSessionId = null;
+
+  // Every section id, keyed by the nav name used in switchSection().
+  const SECTIONS = {
+    sessions: "secSessions", students: "secStudents", registers: "secRegisters",
+    master: "secMaster", allstudents: "secAllStudents", allregisters: "secAllRegisters",
+  };
+  const REGULAR_TABS = ["sessions", "students", "registers"];
+  const MASTER_TABS = ["master", "allstudents", "allregisters"];
 
   if (adminToken) verifyAndUnlock();
 
@@ -275,9 +287,34 @@
     document.getElementById("loginGate").classList.add("hidden");
     document.getElementById("mainView").classList.remove("hidden");
     document.getElementById("whoami").textContent = adminNameCache + (isMaster ? " (master)" : "");
-    document.getElementById("navMaster").classList.toggle("hidden", !isMaster);
+
+    // Show only the tabs relevant to this role.
+    REGULAR_TABS.forEach(t => document.getElementById(`nav${capOf(t)}`).classList.toggle("hidden", isMaster));
+    MASTER_TABS.forEach(t => document.getElementById(`nav${capOf(t)}`).classList.toggle("hidden", !isMaster));
+
     document.getElementById("date").valueAsDate = new Date();
-    refreshSessionList();
+    // Always land on the first tab for this role — never resume whatever tab a previous account left open.
+    switchSection(isMaster ? "master" : "sessions");
+  }
+
+  function capOf(key) {
+    const map = { sessions: "Sessions", students: "Students", registers: "Registers",
+                  master: "Master", allstudents: "AllStudents", allregisters: "AllRegisters" };
+    return map[key];
+  }
+
+  function resetUIState() {
+    currentSessionId = null;
+    editingStudentId = null;
+    masterViewingSessionId = null;
+    document.getElementById("qrResult").classList.add("hidden");
+    document.getElementById("editPanel").classList.add("hidden");
+    document.getElementById("masterLogView").classList.add("hidden");
+    document.getElementById("studentSearch").value = "";
+    document.getElementById("addStudentMsg").textContent = "";
+    document.getElementById("addAdminMsg").textContent = "";
+    document.getElementById("logRows").innerHTML = "";
+    document.getElementById("countLabel").textContent = "";
   }
 
   async function signOut() {
@@ -285,7 +322,8 @@
     localStorage.removeItem("hostel_admin_token");
     localStorage.removeItem("hostel_admin_is_master");
     localStorage.removeItem("hostel_admin_name");
-    adminToken = ""; currentSessionId = null;
+    adminToken = "";
+    resetUIState();
     document.getElementById("username").value = "";
     document.getElementById("password").value = "";
     document.getElementById("mainView").classList.add("hidden");
@@ -293,15 +331,16 @@
   }
 
   function switchSection(name) {
-    ["sessions", "students", "registers", "master"].forEach(s => {
-      document.getElementById(`sec${cap(s)}`).classList.toggle("hidden", s !== name);
-      document.getElementById(`nav${cap(s)}`).classList.toggle("active", s === name);
+    Object.entries(SECTIONS).forEach(([key, id]) => {
+      document.getElementById(id).classList.toggle("hidden", key !== name);
+      document.getElementById(`nav${capOf(key)}`).classList.toggle("active", key === name);
     });
     if (name === "students") searchStudents();
     if (name === "registers") loadRegisters();
-    if (name === "master") loadMasterView();
+    if (name === "master") loadAdmins();
+    if (name === "allstudents") loadAllStudents();
+    if (name === "allregisters") loadAllRegisters();
   }
-  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
   async function api(path, opts = {}) {
     const res = await fetch(`${API}${path}`, {
@@ -372,9 +411,11 @@
     loadLogs();
   }
 
-  setInterval(() => { if (currentSessionId && !document.getElementById("secSessions").classList.contains("hidden")) loadLogs(); }, 4000);
+  setInterval(() => {
+    if (currentSessionId && !document.getElementById("secSessions").classList.contains("hidden")) loadLogs();
+  }, 4000);
 
-  // ---------- Students ----------
+  // ---------- Students (own) ----------
 
   async function addStudent() {
     const roll_no = document.getElementById("sRoll").value.trim();
@@ -459,7 +500,6 @@
       document.getElementById("sessionPicker").value = id;
       loadLogs();
     } else {
-      // Closed sessions aren't in the active-only dropdown — show them read-only here instead.
       const res = await api(`/api/admin/sessions/${id}/logs`);
       const logs = await res.json();
       document.getElementById("countLabel").textContent = `${logs.length} marked (closed)`;
@@ -472,7 +512,7 @@
     }
   }
 
-  // ---------- Master ----------
+  // ---------- Master: Admins ----------
 
   async function addAdmin() {
     const username = document.getElementById("mUsername").value.trim();
@@ -489,24 +529,27 @@
     }
     msg.textContent = `Added ${name}. Share the username and password with them.`;
     ["mUsername","mName","mPassword"].forEach(id => document.getElementById(id).value = "");
-    loadMasterView();
+    loadAdmins();
   }
 
-  async function loadMasterView() {
-    const [admins, students, sessions] = await Promise.all([
-      api("/api/master/admins").then(r => r.json()),
-      api("/api/master/students").then(r => r.json()),
-      api("/api/master/sessions").then(r => r.json()),
-    ]);
-
+  async function loadAdmins() {
+    const admins = await api("/api/master/admins").then(r => r.json());
     document.getElementById("adminRows").innerHTML = admins.map(a => `
       <tr><td>${a.username}</td><td>${a.name}</td>
         <td>${a.is_master ? '<span class="pill master">master</span>' : 'admin'}</td></tr>`).join("");
+  }
 
+  // ---------- Master: All students / All registers ----------
+
+  async function loadAllStudents() {
+    const students = await api("/api/master/students").then(r => r.json());
     document.getElementById("allStudentRows").innerHTML = students.map(s => `
       <tr><td>${s.roll_no}</td><td>${s.name}</td><td>${s.room_no}</td><td>${s.mobile_no}</td><td>${s.admin_name || "—"}</td></tr>`).join("")
       || `<tr><td colspan="5" class="muted">No students yet.</td></tr>`;
+  }
 
+  async function loadAllRegisters() {
+    const sessions = await api("/api/master/sessions").then(r => r.json());
     document.getElementById("allRegisterRows").innerHTML = sessions.map(s => `
       <tr>
         <td>${s.label}</td><td>${s.date}</td>

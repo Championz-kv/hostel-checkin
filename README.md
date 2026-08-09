@@ -34,20 +34,24 @@ separate from every other admin. Logging in as `admin` will never show you anoth
 warden's students or sessions, and vice versa. This mirrors different hostel blocks each
 running their own check-in system under one deployment.
 
-The **master admin** sits above all of that: it can create new admin accounts (Master tab →
-Add admin) and see every student and every register across every admin, each labeled with
-which admin/hostel it belongs to. A master admin does *not* automatically inherit a regular
-admin's own student list — think of "master" as a separate oversight role, not just another
-warden with extra students.
+The **master admin** sits above all of that, with its own set of tabs — a regular admin
+never sees the Master admin's tabs, and vice versa:
+- Regular admin: **Sessions**, **Students**, **Registers** — scoped to their own hostel only.
+- Master admin: **Admins** (add new admins, see the full admin list), **All students**, and
+  **All registers** — read-only views across every admin, each row labeled with which
+  admin/hostel it belongs to. A master admin does *not* get its own Sessions/Students/Registers
+  tabs — "master" is a separate oversight role, not just another warden with extra students.
 
-Log in at `/admin` with either account to see the difference — the Master tab only appears
-for `masteradmin`.
+Signing out fully resets the panel (active tab, any open edit form, any session picker
+selection) so switching between accounts always starts clean on the first tab for that role.
+
+Log in at `/admin` with either account to see the difference.
 
 ## Testing from your laptop only
 
 Open:
 - `http://localhost:8000/scan` — log in with CS101 / test123, try the "View details" tab, then hit "Scan again" to trigger the camera (there's no real QR to scan yet without an admin session).
-- `http://localhost:8000/admin` — log in with `admin` / `admin123` (or `masteradmin` / `master123` to see the Master tab), create a session in **Sessions**, add/search/edit/remove students in **Students**, browse every session you've made (active or closed) in **Registers**.
+- `http://localhost:8000/admin` — log in with `admin` / `admin123` to create sessions and manage students, or `masteradmin` / `master123` to see the Admins / All students / All registers tabs instead.
 
 ## Testing with your phone too
 
@@ -80,7 +84,7 @@ Leave it unset to keep using SQLite (fine for a pilot with one hostel block).
 **3. Real admin accounts**
 Before a real pilot, sign in as `masteradmin`, change its password (via the API for now —
 no "change password" UI yet, flagged below), and create one admin account per warden/hostel
-block from the Master tab. Don't leave the demo `admin`/`admin123` account active in production.
+block from the Admins tab. Don't leave the demo `admin`/`admin123` account active in production.
 
 **4. A domain or fixed local IP**
 Students' phones need a URL to reach the server — either a real domain (if hosted online)
@@ -108,4 +112,4 @@ After creating a session in the admin panel, the QR image appears — download/s
   retries for ~7 seconds before giving up)
 - Editing/removing individual scan entries from the admin panel
 - Changing your own admin password from the UI (currently needs a direct database/API change)
-- Removing/deactivating an admin account from the Master tab (you can add, not yet remove)
+- Removing/deactivating an admin account from the Admins tab (you can add, not yet remove)
