@@ -104,7 +104,18 @@
   let creds = JSON.parse(localStorage.getItem("hostel_creds") || "null");
   let scanner = null;
 
-  if (creds) showScanView();
+  // A tap on the printed QR opens this page as .../scan?token=XXXX — read it once and drop it from
+  // the URL bar so a page refresh can't resubmit the same scan.
+  const urlParams = new URLSearchParams(window.location.search);
+  let pendingLinkToken = urlParams.get("token");
+  if (pendingLinkToken) {
+    window.history.replaceState({}, "", window.location.pathname);
+  }
+
+  if (creds) {
+    showScanView(!pendingLinkToken);
+    if (pendingLinkToken) { submitScanDirect(pendingLinkToken); pendingLinkToken = null; }
+  }
 
   async function login() {
     const roll_no = document.getElementById("roll").value.trim();
@@ -122,7 +133,8 @@
       const data = await res.json();
       creds = { roll_no, password, name: data.name, mobile_no: data.mobile_no, room_no: data.room_no };
       localStorage.setItem("hostel_creds", JSON.stringify(creds));
-      showScanView();
+      showScanView(!pendingLinkToken);
+      if (pendingLinkToken) { submitScanDirect(pendingLinkToken); pendingLinkToken = null; }
     } catch (e) {
       errBox.textContent = "Couldn't reach the server. Check your connection.";
     }
@@ -142,7 +154,7 @@
     document.getElementById("loginView").classList.remove("hidden");
   }
 
-  function showScanView() {
+  function showScanView(startCamera = true) {
     document.getElementById("loginView").classList.add("hidden");
     document.getElementById("scanView").classList.remove("hidden");
     document.getElementById("whoami").textContent = `Signed in as ${creds.name} (${creds.roll_no})`;
@@ -150,16 +162,16 @@
     document.getElementById("dRoll").textContent = creds.roll_no;
     document.getElementById("dMobile").textContent = creds.mobile_no || "—";
     document.getElementById("dRoom").textContent = creds.room_no || "—";
-    switchTab("scan");
+    switchTab("scan", startCamera);
   }
 
-  async function switchTab(tab) {
+  async function switchTab(tab, startCamera = true) {
     const isScan = tab === "scan";
     document.getElementById("tabScan").classList.toggle("hidden", !isScan);
     document.getElementById("tabDetails").classList.toggle("hidden", isScan);
     document.getElementById("tabScanBtn").classList.toggle("active", isScan);
     document.getElementById("tabDetailsBtn").classList.toggle("active", !isScan);
-    if (isScan) { startScanner(); } else { await safeStopScanner(); }
+    if (isScan && startCamera) { startScanner(); } else if (!isScan) { await safeStopScanner(); }
   }
 
   async function startScanner() {
@@ -180,10 +192,25 @@
     }
   }
 
-  async function onScanSuccess(qr_token) {
+  async function onScanSuccess(scannedText) {
     await safeStopScanner();
     document.getElementById("reader").classList.add("hidden");
+    submitScanDirect(extractToken(scannedText));
+  }
 
+  function extractToken(scannedText) {
+    // The printed QR encodes a full link (.../scan?token=XXXX) so a phone's stock camera app can open
+    // it directly. If it's ever a bare token instead (e.g. an older printed QR), use it as-is.
+    try {
+      const url = new URL(scannedText);
+      return url.searchParams.get("token") || scannedText;
+    } catch (e) {
+      return scannedText;
+    }
+  }
+
+  function submitScanDirect(qr_token) {
+    document.getElementById("reader").classList.add("hidden");
     let attempts = 0;
     async function trySubmit() {
       try {
@@ -196,7 +223,7 @@
       } catch (e) {
         attempts++;
         if (attempts < 5) { setTimeout(trySubmit, 1500); }  // silent retry on flaky network
-        else renderResult({ status: "invalid", message: "No connection — please scan again." });
+        else renderResult({ status: "invalid", message: "No connection — please try again." });
       }
     }
     trySubmit();

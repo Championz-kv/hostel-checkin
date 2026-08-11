@@ -3,10 +3,9 @@ import io
 import csv
 import uuid
 import hashlib
-from fastapi import FastAPI, Depends, HTTPException, Header
-from fastapi.responses import StreamingResponse, FileResponse
+from fastapi import FastAPI, Depends, HTTPException, Header, Request
+from fastapi.responses import StreamingResponse, FileResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 import qrcode
@@ -17,9 +16,6 @@ import schemas
 
 Base.metadata.create_all(bind=engine)
 
-QR_DIR = os.path.join(os.path.dirname(__file__), "static", "qr")
-os.makedirs(QR_DIR, exist_ok=True)
-
 app = FastAPI(title="Hostel Check-in System")
 app.add_middleware(
     CORSMiddleware,
@@ -27,7 +23,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.mount("/static", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "static")), name="static")
 
 FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")
 
@@ -192,16 +187,28 @@ def create_session(data: schemas.SessionCreate, db: Session = Depends(get_db), a
     db.commit()
     db.refresh(session)
 
-    img = qrcode.make(session.qr_token)
-    path = os.path.join(QR_DIR, f"{session.id}.png")
-    img.save(path)
-
     return {
         "id": session.id,
         "label": session.label,
         "qr_token": session.qr_token,
-        "qr_image_url": f"/static/qr/{session.id}.png",
+        "qr_image_url": f"/api/qr/{session.id}.png",
     }
+
+
+@app.get("/api/qr/{session_id}.png")
+def get_qr_image(session_id: int, request: Request, db: Session = Depends(get_db)):
+    # Generated on the fly (not saved to disk) so it survives restarts on hosts without persistent storage.
+    session = db.query(models.CheckSession).filter(models.CheckSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    # Encoding a full link (not just the bare token) means a student's stock camera app or Google Lens
+    # can open it directly — no in-app camera call, so the HTTPS-only getUserMedia restriction never applies.
+    base = str(request.base_url).rstrip("/")
+    scan_link = f"{base}/scan?token={session.qr_token}"
+    img = qrcode.make(scan_link)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return Response(content=buf.getvalue(), media_type="image/png")
 
 
 @app.get("/api/admin/sessions")
