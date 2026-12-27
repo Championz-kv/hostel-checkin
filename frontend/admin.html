@@ -90,6 +90,7 @@
         <button id="navSessions" onclick="switchSection('sessions')">Sessions</button>
         <button id="navStudents" onclick="switchSection('students')">Students</button>
         <button id="navRegisters" onclick="switchSection('registers')">Registers</button>
+        <button id="navDashboard" onclick="window.open('https://hostelconnect-lac.vercel.app/#/', '_blank', 'noopener')">Dashboard</button>
         <button id="navMaster" onclick="switchSection('master')">Admins</button>
         <button id="navAllStudents" onclick="switchSection('allstudents')">All students</button>
         <button id="navAllRegisters" onclick="switchSection('allregisters')">All registers</button>
@@ -330,6 +331,7 @@
     // Show only the tabs relevant to this role.
     REGULAR_TABS.forEach(t => document.getElementById(`nav${capOf(t)}`).classList.toggle("hidden", isMaster));
     MASTER_TABS.forEach(t => document.getElementById(`nav${capOf(t)}`).classList.toggle("hidden", !isMaster));
+    document.getElementById("navDashboard").classList.toggle("hidden", isMaster);
 
     document.getElementById("date").value = new Date().toLocaleDateString("en-CA");  // today, local time
     // Always land on the first tab for this role — never resume whatever tab a previous account left open.
