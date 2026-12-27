@@ -1,5 +1,10 @@
-from pydantic import BaseModel
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Annotated
+
+from pydantic import BaseModel, PlainSerializer
+
+# The database holds UTC without a zone. Say so when sending it, so browsers show local time.
+UTCDatetime = Annotated[datetime, PlainSerializer(lambda d: d.replace(tzinfo=timezone.utc).isoformat())]
 
 
 class StudentRegister(BaseModel):
@@ -59,7 +64,7 @@ class ScanResponse(BaseModel):
     message: str
     name: str | None = None
     entry_type: str | None = None
-    timestamp: datetime | None = None
+    timestamp: UTCDatetime | None = None
 
 
 class LogEntry(BaseModel):
@@ -67,7 +72,7 @@ class LogEntry(BaseModel):
     roll_no: str | None = None
     mobile_no: str | None = None
     room_no: str | None = None
-    timestamp: datetime
+    timestamp: UTCDatetime
     status: str
     entry_type: str | None = None
 

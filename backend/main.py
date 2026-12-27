@@ -5,7 +5,7 @@ import csv
 import uuid
 import hashlib
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, Depends, HTTPException, Header, Request
 from fastapi.responses import StreamingResponse, FileResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,6 +17,7 @@ import qrcode
 from database import Base, engine, get_db, SessionLocal, ON_VERCEL
 import models
 import schemas
+import storage
 from migrate import migrate, lock_tables
 
 Base.metadata.create_all(bind=engine)
@@ -25,6 +26,8 @@ lock_tables(engine)  # blocks Supabase's public API from reading these tables
 
 # A second scan inside this window is ignored, so a double tap or network retry can't flip in/out back.
 SCAN_COOLDOWN_SECONDS = 30
+
+IST = timezone(timedelta(hours=5, minutes=30))  # used for times written into CSV files
 
 app = FastAPI(title="Hostel Check-in System")
 app.add_middleware(
@@ -291,11 +294,12 @@ def delete_student(student_id: int, db: Session = Depends(get_db), admin: models
 # ---------- Admin: own sessions & QR ----------
 
 @app.post("/api/admin/sessions")
-def create_session(data: schemas.SessionCreate, db: Session = Depends(get_db), admin: models.Admin = Depends(get_current_admin)):
+def create_session(data: schemas.SessionCreate, request: Request, db: Session = Depends(get_db), admin: models.Admin = Depends(get_current_admin)):
     session = models.CheckSession(admin_id=admin.id, label=data.label, date=data.date)
     db.add(session)
     db.commit()
     db.refresh(session)
+    storage.save(qr_name(session), make_qr(session, request))
 
     return {
         "id": session.id,
@@ -316,12 +320,11 @@ def lan_ip():
         s.close()
 
 
-@app.get("/api/qr/{session_id}.png")
-def get_qr_image(session_id: int, request: Request, db: Session = Depends(get_db)):
-    # Generated on the fly (not saved to disk) so it survives restarts on hosts without persistent storage.
-    session = db.query(models.CheckSession).filter(models.CheckSession.id == session_id).first()
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
+def qr_name(session: models.CheckSession) -> str:
+    return f"session-{session.id}-{session.qr_token}.png"
+
+
+def make_qr(session: models.CheckSession, request: Request) -> bytes:
     # Encoding a full link (not just the bare token) means a student's stock camera app or Google Lens
     # can open it directly — no in-app camera call, so the HTTPS-only getUserMedia restriction never applies.
     base = str(request.base_url).rstrip("/")
@@ -329,11 +332,23 @@ def get_qr_image(session_id: int, request: Request, db: Session = Depends(get_db
         base = f"{request.url.scheme}://{lan_ip()}:{request.url.port or 80}"
     if ON_VERCEL:
         base = f"https://{request.headers['host']}"
-    scan_link = f"{base}/scan?token={session.qr_token}"
-    img = qrcode.make(scan_link)
     buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return Response(content=buf.getvalue(), media_type="image/png")
+    qrcode.make(f"{base}/scan?token={session.qr_token}").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@app.get("/api/qr/{session_id}.png")
+def get_qr_image(session_id: int, request: Request, db: Session = Depends(get_db),
+                 admin: models.Admin = Depends(get_current_admin)):
+    # Signed-in admins only: otherwise anyone could fetch a QR by guessing its number and check in from anywhere.
+    session = db.query(models.CheckSession).filter(models.CheckSession.id == session_id).first()
+    if not session or (not admin.is_master and session.admin_id != admin.id):
+        raise HTTPException(status_code=404, detail="Session not found")
+    png = storage.load(qr_name(session))
+    if png is None:  # older session, or no bucket configured
+        png = make_qr(session, request)
+        storage.save(qr_name(session), png)
+    return Response(content=png, media_type="image/png")
 
 
 @app.get("/api/admin/sessions")
@@ -371,8 +386,10 @@ def close_session(session_id: int, db: Session = Depends(get_db), admin: models.
 @app.delete("/api/admin/sessions/{session_id}")
 def delete_session(session_id: int, db: Session = Depends(get_db), admin: models.Admin = Depends(get_current_admin)):
     session = get_owned_session(session_id, admin, db)
+    name = qr_name(session)
     db.delete(session)
     db.commit()
+    storage.delete(name)
     return {"message": "Removed"}
 
 
@@ -390,11 +407,11 @@ def build_logs(session: models.CheckSession) -> list[schemas.LogEntry]:
 def build_csv(session: models.CheckSession) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(["Name", "Roll Number", "Mobile No.", "Room No.", "Time", "Type"])
+    writer.writerow(["Name", "Roll Number", "Mobile No.", "Room No.", "Time (IST)", "Type"])
     for log in sorted(session.scans, key=lambda l: l.timestamp):
         writer.writerow([
             log.student.name, log.student.roll_no, log.student.mobile_no,
-            log.student.room_no, log.timestamp.strftime("%Y-%m-%d %H:%M:%S"), (log.entry_type or "").upper(),
+            log.student.room_no, log.timestamp.replace(tzinfo=timezone.utc).astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"), (log.entry_type or "").upper(),
         ])
     buffer.seek(0)
     return buffer.getvalue()
