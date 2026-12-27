@@ -373,15 +373,7 @@
     }
     box.classList.remove("hidden");
 
-    playSound(data).then(played => {
-      if (played || data.status !== "success") return;
-      // Opened straight from the phone's camera app: audio needs one tap first.
-      const button = document.createElement("button");
-      button.textContent = "🔊 Tap to play confirmation";
-      button.style.marginTop = "12px";
-      button.onclick = async () => { if (await playSound(data)) button.remove(); };
-      box.appendChild(button);
-    });
+    playSound(data);  // silent if the browser blocks audio (page opened from the camera app)
   }
 </script>
 </body>
