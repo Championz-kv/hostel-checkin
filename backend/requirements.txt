@@ -1,6 +1,7 @@
 fastapi
 uvicorn[standard]
-sqlalchemy
+sqlalchemy>=2.0,<2.1
 pymysql
+psycopg2-binary
 qrcode[pil]
 python-multipart

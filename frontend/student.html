@@ -64,7 +64,7 @@
   <div id="loginView">
     <h1>Hostel Check-in</h1>
     <p class="sub">Sign in once to scan entry/exit codes</p>
-    <label for="roll">Roll number</label>
+    <label for="roll">Roll number (or your name, if you have no roll number)</label>
     <input id="roll" autocomplete="username" placeholder="e.g. CS101" />
     <label for="pass">Password</label>
     <input id="pass" type="password" autocomplete="current-password" placeholder="••••••••" />
@@ -92,7 +92,22 @@
       <div class="detail-row"><span>Roll number</span><span id="dRoll"></span></div>
       <div class="detail-row"><span>Mobile number</span><span id="dMobile"></span></div>
       <div class="detail-row"><span>Room number</span><span id="dRoom"></span></div>
-      <p class="sub" style="margin-top:14px;">To change these details, contact the hostel admin.</p>
+      <div class="detail-row"><span>Status</span><span id="dState"></span></div>
+      <p class="sub" style="margin-top:14px;">To change your name or room, contact the hostel admin.</p>
+
+      <h1 style="font-size:1.05rem; margin-bottom:14px;">Edit my details</h1>
+      <label for="uRoll">Roll number</label>
+      <input id="uRoll" />
+      <label for="uMobile">Mobile number</label>
+      <input id="uMobile" inputmode="tel" />
+      <label for="uNewPass">New password (leave blank to keep current)</label>
+      <input id="uNewPass" type="password" autocomplete="new-password" />
+      <label for="uNewPass2">Confirm new password</label>
+      <input id="uNewPass2" type="password" autocomplete="new-password" />
+      <label for="uPass">Current password (needed to save)</label>
+      <input id="uPass" type="password" autocomplete="current-password" />
+      <div class="err" id="editMsg"></div>
+      <button onclick="saveDetails()">Save changes</button>
     </div>
 
     <button class="secondary" onclick="logout()">Sign out</button>
@@ -131,8 +146,7 @@
       });
       if (!res.ok) { errBox.textContent = "Incorrect roll number or password."; return; }
       const data = await res.json();
-      creds = { roll_no, password, name: data.name, mobile_no: data.mobile_no, room_no: data.room_no };
-      localStorage.setItem("hostel_creds", JSON.stringify(creds));
+      saveCreds(data, password);
       showScanView(!pendingLinkToken);
       if (pendingLinkToken) { submitScanDirect(pendingLinkToken); pendingLinkToken = null; }
     } catch (e) {
@@ -157,12 +171,79 @@
   function showScanView(startCamera = true) {
     document.getElementById("loginView").classList.add("hidden");
     document.getElementById("scanView").classList.remove("hidden");
-    document.getElementById("whoami").textContent = `Signed in as ${creds.name} (${creds.roll_no})`;
-    document.getElementById("dName").textContent = creds.name;
-    document.getElementById("dRoll").textContent = creds.roll_no;
-    document.getElementById("dMobile").textContent = creds.mobile_no || "—";
-    document.getElementById("dRoom").textContent = creds.room_no || "—";
+    fillDetails();
     switchTab("scan", startCamera);
+  }
+
+  // creds.roll_no is the login ID sent to the server (roll number, or name if there is none).
+  function saveCreds(profile, password) {
+    creds = { roll_no: profile.login_id, password, profile };
+    localStorage.setItem("hostel_creds", JSON.stringify(creds));
+  }
+
+  function fillDetails() {
+    const p = creds.profile || creds;  // older saved logins have the fields at the top level
+    document.getElementById("whoami").textContent = `Signed in as ${p.name}` + (p.roll_no ? ` (${p.roll_no})` : "");
+    document.getElementById("dName").textContent = p.name;
+    document.getElementById("dRoll").textContent = p.roll_no || "—";
+    document.getElementById("dMobile").textContent = p.mobile_no || "—";
+    document.getElementById("dRoom").textContent = p.room_no || "—";
+    document.getElementById("dState").textContent = p.state ? p.state.toUpperCase() : "—";
+  }
+
+  function fillEditForm() {
+    const p = creds.profile || creds;
+    document.getElementById("uRoll").value = p.roll_no || "";
+    document.getElementById("uMobile").value = p.mobile_no || "";
+    ["uNewPass", "uNewPass2", "uPass"].forEach(id => document.getElementById(id).value = "");
+    document.getElementById("editMsg").textContent = "";
+  }
+
+  // Fetch the latest details (status changes with every scan).
+  async function refreshDetails() {
+    try {
+      const res = await fetch(`${API}/api/students/login`, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ roll_no: creds.roll_no, password: creds.password })
+      });
+      if (res.status === 401) {
+        await logout();
+        document.getElementById("loginErr").textContent = "Your login details changed. Please sign in again.";
+        return;
+      }
+      if (!res.ok) return;
+      saveCreds(await res.json(), creds.password);
+      fillDetails();
+      fillEditForm();
+    } catch (e) {}  // offline: keep showing the saved details
+  }
+
+  async function saveDetails() {
+    const value = id => document.getElementById(id).value;
+    const msg = document.getElementById("editMsg");
+    msg.style.color = "";
+    if (!value("uPass")) { msg.textContent = "Enter your current password."; return; }
+    if (value("uNewPass") !== value("uNewPass2")) { msg.textContent = "New passwords don't match."; return; }
+
+    try {
+      const res = await fetch(`${API}/api/students/me`, {
+        method: "PUT", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          roll_no: creds.roll_no, password: value("uPass"),
+          new_roll_no: value("uRoll").trim() || null, new_mobile_no: value("uMobile").trim(),
+          new_password: value("uNewPass") || null,
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) { msg.textContent = typeof data.detail === "string" ? data.detail : "Could not save."; return; }
+      saveCreds(data, value("uNewPass") || value("uPass"));
+      fillDetails();
+      fillEditForm();
+      msg.style.color = "var(--accent)";
+      msg.textContent = "Saved.";
+    } catch (e) {
+      msg.textContent = "Couldn't reach the server. Check your connection.";
+    }
   }
 
   async function switchTab(tab, startCamera = true) {
@@ -171,7 +252,7 @@
     document.getElementById("tabDetails").classList.toggle("hidden", isScan);
     document.getElementById("tabScanBtn").classList.toggle("active", isScan);
     document.getElementById("tabDetailsBtn").classList.toggle("active", !isScan);
-    if (isScan && startCamera) { startScanner(); } else if (!isScan) { await safeStopScanner(); }
+    if (isScan && startCamera) { startScanner(); } else if (!isScan) { fillEditForm(); refreshDetails(); await safeStopScanner(); }
   }
 
   async function startScanner() {
