@@ -87,6 +87,9 @@ ongoing testing with your phone.
 2. Vercel: import the repo (Root Directory = repository root) and set `DATABASE_URL` and `MASTER_PASSWORD`.
 3. Deploy, open `/admin`, sign in as `masteradmin` and create the hostel admins.
 
+Optional, to keep a copy of each QR in Supabase Storage, also set `SUPABASE_URL` (the project URL) and
+`SUPABASE_SECRET_KEY` (server only, never commit it). A private bucket `qr-codes` is created automatically.
+
 ## In/out tracking
 Every student has a status, **IN** or **OUT** (new students start as IN). Each scan flips it and adds
 an entry showing the new status, so the same QR can be scanned again and again. A repeat scan within
@@ -123,7 +126,7 @@ in-app "Scan" tab in `/scan` still works too, as a fallback.
 
 ## Printing the QR
 After creating a session in the admin panel, the QR image appears — right-click → save (or
-fetch it directly at `/api/qr/{session_id}.png`) and print two copies for the gate.
+or open it again later from **Registers → View**) and print two copies for the gate.
 
 ## Not yet built (flag if you want these before the pitch)
 - Bulk student roster import (CSV upload) — for now, add students one at a time from the admin panel's Students tab
