@@ -119,6 +119,7 @@
         <label for="sessionPicker">View an active session</label>
         <select id="sessionPicker" onchange="loadLogs()"></select>
         <div class="toolbar">
+          <button class="ghost" onclick="testSound()">🔊 Test sound</button>
           <button class="ghost" onclick="exportCsv()">Export CSV</button>
           <button class="ghost" onclick="closeSession()">Close session</button>
         </div>
@@ -344,6 +345,7 @@
 
   function resetUIState() {
     currentSessionId = null;
+    shownQrId = null;
     editingStudentId = null;
     masterViewingSessionId = null;
     document.getElementById("qrResult").classList.add("hidden");
@@ -422,9 +424,7 @@
 
     const res = await api("/api/admin/sessions", { method: "POST", body: JSON.stringify({ label, date }) });
     const data = await res.json();
-    showQr("qrImg", data.id);
-    document.getElementById("qrLabel").textContent = data.label + " — print this for the gate";
-    document.getElementById("qrResult").classList.remove("hidden");
+    newestSeen[data.id] = 0;  // so even the very first scan makes a sound
     await refreshSessionList();
     document.getElementById("sessionPicker").value = data.id;
     currentSessionId = data.id;
@@ -449,8 +449,9 @@
   function unlockAudio() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
+    if (navigator.audioSession) navigator.audioSession.type = "playback";
     audio = audio || new AudioCtx();
-    audio.resume();
+    return audio.resume();
   }
   document.addEventListener("click", unlockAudio);  // browsers need one click first; signing in counts
 
@@ -469,6 +470,11 @@
     });
   }
 
+  async function testSound() {
+    await unlockAudio();
+    playScanSound("in");
+  }
+
   const newestSeen = {};  // session id -> time of the latest entry already on screen
   function announceNewEntries(sessionId, logs) {
     let newest = 0, type = null;
@@ -481,8 +487,19 @@
     if (before !== undefined && newest > before) playScanSound(type);  // silent on first load
   }
 
+  let shownQrId = null;
+  function showSessionQr() {
+    const picker = document.getElementById("sessionPicker");
+    document.getElementById("qrResult").classList.toggle("hidden", !picker.value);
+    if (!picker.value || picker.value === shownQrId) return;
+    shownQrId = picker.value;
+    document.getElementById("qrLabel").textContent = picker.selectedOptions[0].textContent + " — print this for the gate";
+    showQr("qrImg", picker.value);
+  }
+
   async function loadLogs() {
     currentSessionId = document.getElementById("sessionPicker").value;
+    showSessionQr();
     if (!currentSessionId) { document.getElementById("logRows").innerHTML = ""; document.getElementById("countLabel").textContent = ""; return; }
     const res = await api(`/api/admin/sessions/${currentSessionId}/logs`);
     const logs = await res.json();
@@ -508,6 +525,8 @@
 
   setInterval(() => {
     if (currentSessionId && !document.getElementById("secSessions").classList.contains("hidden")) loadLogs();
+    const open = id => !document.getElementById(id).classList.contains("hidden");
+    if (adminToken && open("mainView") && open("secRegisters") && open("registerView")) refreshRegisterRows();
   }, 2000);
 
   // ---------- Students (own) ----------
@@ -617,7 +636,14 @@
       status === "active" ? "Active: students can scan this code." : "Closed: this code no longer accepts scans.";
     document.getElementById("registerView").classList.remove("hidden");
     showQr("registerQr", id);
+    await refreshRegisterRows();
+  }
+
+  async function refreshRegisterRows() {
+    const id = viewingRegisterId;
     const logs = await (await api(`/api/admin/sessions/${id}/logs`)).json();
+    if (id !== viewingRegisterId) return;  // another register was opened meanwhile
+    announceNewEntries(id, logs);
     document.getElementById("registerLogRows").innerHTML =
       logRowsHtml(logs) || `<tr><td colspan="6" class="muted">No entries.</td></tr>`;
   }
