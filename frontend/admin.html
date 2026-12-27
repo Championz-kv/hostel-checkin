@@ -165,6 +165,21 @@
         <thead><tr><th>Label</th><th>Date</th><th>Status</th><th>Entries</th><th></th></tr></thead>
         <tbody id="registerRows"></tbody>
       </table>
+
+      <div id="registerView" class="hidden" style="margin-top:20px; border-top:1px solid var(--border); padding-top:16px;">
+        <div class="toolbar">
+          <h3 id="registerTitle" style="margin:0;"></h3>
+          <div>
+            <button class="ghost small" onclick="exportRegister()">Export CSV</button>
+            <button class="ghost small" onclick="document.getElementById('registerView').classList.add('hidden')">Close</button>
+          </div>
+        </div>
+        <div class="qr-box"><img id="registerQr" alt="QR code" /><p class="muted" id="registerNote"></p></div>
+        <table>
+          <thead><tr><th>Name</th><th>Roll No.</th><th>Room</th><th>Mobile</th><th>Time</th><th>Type</th></tr></thead>
+          <tbody id="registerLogRows"></tbody>
+        </table>
+      </div>
     </div>
 
     <!-- MASTER: Admins (master only) -->
@@ -216,6 +231,7 @@
             <button class="ghost small" style="margin-top:0;" onclick="document.getElementById('masterLogView').classList.add('hidden')">Close</button>
           </div>
         </div>
+        <div class="qr-box"><img id="masterQr" alt="QR code" /></div>
         <table>
           <thead><tr><th>Name</th><th>Roll No.</th><th>Room</th><th>Mobile</th><th>Time</th><th>Type</th></tr></thead>
           <tbody id="masterLogRows"></tbody>
@@ -291,7 +307,7 @@
     REGULAR_TABS.forEach(t => document.getElementById(`nav${capOf(t)}`).classList.toggle("hidden", isMaster));
     MASTER_TABS.forEach(t => document.getElementById(`nav${capOf(t)}`).classList.toggle("hidden", !isMaster));
 
-    document.getElementById("date").valueAsDate = new Date();
+    document.getElementById("date").value = new Date().toLocaleDateString("en-CA");  // today, local time
     // Always land on the first tab for this role — never resume whatever tab a previous account left open.
     switchSection(isMaster ? "master" : "sessions");
     if (!isMaster) refreshSessionList().then(loadLogs);  // refill the dropdown after a reload
@@ -310,6 +326,7 @@
     document.getElementById("qrResult").classList.add("hidden");
     document.getElementById("editPanel").classList.add("hidden");
     document.getElementById("masterLogView").classList.add("hidden");
+    document.getElementById("registerView").classList.add("hidden");
     document.getElementById("studentSearch").value = "";
     document.getElementById("addStudentMsg").textContent = "";
     document.getElementById("addAdminMsg").textContent = "";
@@ -358,11 +375,17 @@
   const show = value => esc(value || "—");
   const statePill = state => state
     ? `<span class="pill ${state === "in" ? "active" : "duplicate"}">${state.toUpperCase()}</span>` : "—";
+  // Times are saved in UTC. Always show them in Indian time, even if the server sends no zone.
+  function istDate(timestamp) {
+    return new Date(/(Z|[+-]\d\d:\d\d)$/.test(timestamp) ? timestamp : timestamp + "Z");
+  }
+  const IST = { timeZone: "Asia/Kolkata" };
+
   function logRowsHtml(logs) {
     return logs.map(l => `
       <tr>
         <td>${esc(l.name)}</td><td>${show(l.roll_no)}</td><td>${show(l.room_no)}</td><td>${show(l.mobile_no)}</td>
-        <td>${new Date(l.timestamp).toLocaleTimeString()}</td>
+        <td>${istDate(l.timestamp).toLocaleString("en-IN", IST)}</td>
         <td>${statePill(l.entry_type)}</td>
       </tr>`).join("");
   }
@@ -376,7 +399,7 @@
 
     const res = await api("/api/admin/sessions", { method: "POST", body: JSON.stringify({ label, date }) });
     const data = await res.json();
-    document.getElementById("qrImg").src = data.qr_image_url;
+    showQr("qrImg", data.id);
     document.getElementById("qrLabel").textContent = data.label + " — print this for the gate";
     document.getElementById("qrResult").classList.remove("hidden");
     await refreshSessionList();
@@ -497,11 +520,11 @@
     const sessions = await res.json();
     document.getElementById("registerRows").innerHTML = sessions.map(s => `
       <tr>
-        <td>${s.label}</td><td>${s.date}</td>
+        <td>${esc(s.label)}</td><td>${s.date}</td>
         <td><span class="pill ${s.status}">${s.status}</span></td>
         <td>${s.entry_count}</td>
         <td>
-          <button class="small ghost" onclick="viewFromRegisters(${s.id}, '${s.status}')">View</button>
+          <button class="small ghost" onclick="viewRegister(${s.id}, '${s.status}', this.closest('tr').cells[0].textContent)">View</button>
           <button class="small danger" onclick="removeRegister(${s.id}, '${s.label.replace(/'/g, "\\'")}')">Remove</button>
         </td>
       </tr>`).join("") || `<tr><td colspan="5" class="muted">No sessions yet.</td></tr>`;
@@ -511,22 +534,34 @@
     if (!confirm(`Remove "${label}"? This permanently deletes its entries too.`)) return;
     await api(`/api/admin/sessions/${id}`, { method: "DELETE" });
     if (currentSessionId == id) currentSessionId = null;
+    document.getElementById("registerView").classList.add("hidden");
     loadRegisters();
   }
 
-  async function viewFromRegisters(id, status) {
-    currentSessionId = id;
-    switchSection("sessions");
-    if (status === "active") {
-      await refreshSessionList();
-      document.getElementById("sessionPicker").value = id;
-      loadLogs();
-    } else {
-      const res = await api(`/api/admin/sessions/${id}/logs`);
-      const logs = await res.json();
-      document.getElementById("countLabel").textContent = `${logs.length} entries (closed)`;
-      document.getElementById("logRows").innerHTML = logRowsHtml(logs);
-    }
+  // The image needs the admin login, so fetch it and hand the bytes to the <img>.
+  async function showQr(imgId, sessionId) {
+    const img = document.getElementById(imgId);
+    img.removeAttribute("src");
+    const res = await api(`/api/qr/${sessionId}.png`);
+    if (res.ok) img.src = URL.createObjectURL(await res.blob());
+  }
+
+  let viewingRegisterId = null;
+
+  async function viewRegister(id, status, label) {
+    viewingRegisterId = id;
+    document.getElementById("registerTitle").textContent = label;
+    document.getElementById("registerNote").textContent =
+      status === "active" ? "Active: students can scan this code." : "Closed: this code no longer accepts scans.";
+    document.getElementById("registerView").classList.remove("hidden");
+    showQr("registerQr", id);
+    const logs = await (await api(`/api/admin/sessions/${id}/logs`)).json();
+    document.getElementById("registerLogRows").innerHTML =
+      logRowsHtml(logs) || `<tr><td colspan="6" class="muted">No entries.</td></tr>`;
+  }
+
+  function exportRegister() {
+    window.open(`${API}/api/admin/sessions/${viewingRegisterId}/export?admin_token=${encodeURIComponent(adminToken)}`, "_blank");
   }
 
   // ---------- Master: Admins ----------
@@ -578,6 +613,7 @@
 
   async function masterViewSession(id, label) {
     masterViewingSessionId = id;
+    showQr("masterQr", id);
     const res = await api(`/api/master/sessions/${id}/logs`);
     const logs = await res.json();
     document.getElementById("masterLogTitle").textContent = label;

@@ -310,10 +310,16 @@
     trySubmit();
   }
 
+  // Times are saved in UTC. Always show them in Indian time, even if the server sends no zone.
+  function istDate(timestamp) {
+    return new Date(/(Z|[+-]\d\d:\d\d)$/.test(timestamp) ? timestamp : timestamp + "Z");
+  }
+  const IST = { timeZone: "Asia/Kolkata" };
+
   function renderResult(data) {
     const box = document.getElementById("resultBox");
     box.className = `status ${data.status}`;
-    const time = data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : "";
+    const time = data.timestamp ? istDate(data.timestamp).toLocaleTimeString("en-IN", IST) : "";
     box.innerHTML = `${data.message}${time ? `<span class="time">${time}</span>` : ""}`;
     box.classList.remove("hidden");
   }
