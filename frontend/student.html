@@ -329,12 +329,59 @@
   }
   const IST = { timeZone: "Asia/Kolkata" };
 
+  // Confirmation sounds. Browsers only allow audio after the person has tapped the page at least once.
+  let audio = null;
+  function unlockAudio() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return Promise.resolve();
+    audio = audio || new AudioCtx();
+    return audio.state === "running" ? Promise.resolve() : audio.resume();
+  }
+  document.addEventListener("click", unlockAudio);
+
+  // IN = rising tone, OUT = falling tone, not recorded = low buzz.
+  async function playSound(data) {
+    // resume() never finishes while the browser is blocking audio, so don't wait long for it.
+    await Promise.race([unlockAudio(), new Promise(done => setTimeout(done, 300))]);
+    if (!audio || audio.state !== "running") return false;
+    const ok = data.status === "success";
+    const notes = !ok ? [220, 220] : data.entry_type === "in" ? [660, 1320] : [1320, 660];
+    notes.forEach((frequency, i) => {
+      const tone = audio.createOscillator(), volume = audio.createGain();
+      const start = audio.currentTime + i * 0.22;
+      tone.type = ok ? "square" : "sawtooth";
+      tone.frequency.value = frequency;
+      volume.gain.setValueAtTime(0.35, start);
+      volume.gain.exponentialRampToValueAtTime(0.001, start + 0.2);
+      tone.connect(volume).connect(audio.destination);
+      tone.start(start);
+      tone.stop(start + 0.2);
+    });
+    return true;
+  }
+
   function renderResult(data) {
     const box = document.getElementById("resultBox");
     box.className = `status ${data.status}`;
     const time = data.timestamp ? istDate(data.timestamp).toLocaleTimeString("en-IN", IST) : "";
     box.innerHTML = `${data.message}${time ? `<span class="time">${time}</span>` : ""}`;
+    if (data.status === "success") {
+      const who = document.createElement("span");
+      who.className = "time";
+      who.textContent = data.name;  // so the guard can check who it was
+      box.appendChild(who);
+    }
     box.classList.remove("hidden");
+
+    playSound(data).then(played => {
+      if (played || data.status !== "success") return;
+      // Opened straight from the phone's camera app: audio needs one tap first.
+      const button = document.createElement("button");
+      button.textContent = "🔊 Tap to play confirmation";
+      button.style.marginTop = "12px";
+      button.onclick = async () => { if (await playSound(data)) button.remove(); };
+      box.appendChild(button);
+    });
   }
 </script>
 </body>
